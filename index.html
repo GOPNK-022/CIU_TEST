@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LSPD · CIU 刑事調查科終端系統 (MDT · 靜態預覽版)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="static-banner">
+    <span>📌 靜態展示預覽版：資料與照片暫存於目前瀏覽器本機（僅供預覽展示，正式多人連線版後續將部署至雲端主機）</span>
+    <button type="button" class="btn btn-ghost btn-xs" onclick="localStorage.removeItem('ciu_mdt_static_db_v1');localStorage.removeItem('ciu_mdt_static_uid');location.reload();">重設示範資料</button>
+  </div>
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Login Screen -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="badge-emblem">CIU</div>
+        <div>
+          <h1>刑事調查科情報終端</h1>
+          <p>Criminal Investigation Unit · FiveM RP MDT</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="form-stack">
+        <div class="field">
+          <label for="login-username">警員帳號</label>
+          <input id="login-username" type="text" placeholder="請輸入登入帳號" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">密碼</label>
+          <input id="login-password" type="password" placeholder="請輸入密碼" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">登入 CIU 執勤系統</button>
+      </form>
+
+      <div class="demo-box">
+        <div class="demo-title">預設測試帳號（點擊快速帶入，密碼皆為 <code>ciu1234</code>）</div>
+        <div class="demo-grid">
+          <button type="button" class="demo-btn" data-user="commander" data-pass="ciu1234">
+            <span class="rank-pill rank-4">Commander</span>
+            <span>部門長</span>
+          </button>
+          <button type="button" class="demo-btn" data-user="supervisor" data-pass="ciu1234">
+            <span class="rank-pill rank-3">Supervisor</span>
+            <span>部門主管</span>
+          </button>
+          <button type="button" class="demo-btn" data-user="deputy" data-pass="ciu1234">
+            <span class="rank-pill rank-2">Deputy Supervisor</span>
+            <span>部門副主管</span>
+          </button>
+          <button type="button" class="demo-btn" data-user="member1" data-pass="ciu1234">
+            <span class="rank-pill rank-1">Member</span>
+            <span>部門組員</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main MDT Application -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="badge-emblem small">CIU</div>
+        <div>
+          <div class="brand-title">CIU MDT</div>
+          <div class="brand-sub">刑事調查科資料庫</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu" id="nav-menu">
+        <button class="nav-item active" data-view="reports">
+          <span class="nav-icon">📁</span>
+          <span>檢視報告</span>
+        </button>
+        <button class="nav-item" data-view="write-report">
+          <span class="nav-icon">📝</span>
+          <span>寫報告</span>
+        </button>
+        <button class="nav-item" data-view="photos">
+          <span class="nav-icon">🖼️</span>
+          <span>檢視照片</span>
+        </button>
+        <button class="nav-item" data-view="suspects">
+          <span class="nav-icon">👤</span>
+          <span>檢視涉案人員</span>
+        </button>
+        <div class="nav-divider"></div>
+        <button class="nav-item" data-view="register-evidence">
+          <span class="nav-icon">📦</span>
+          <span>證物登記</span>
+        </button>
+        <button class="nav-item" data-view="evidence-list">
+          <span class="nav-icon">🔎</span>
+          <span>證物資料</span>
+        </button>
+        <button class="nav-item" data-view="gangs">
+          <span class="nav-icon">🏴</span>
+          <span>各幫派資料</span>
+        </button>
+        <div class="nav-divider admin-only hidden" id="admin-divider"></div>
+        <button class="nav-item admin-only hidden" data-view="members" id="nav-members">
+          <span class="nav-icon">🛡️</span>
+          <span>成員權限管理</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="perm-summary" id="perm-summary"></div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" class="btn btn-ghost mobile-only">☰</button>
+          <h2 id="view-title">檢視報告</h2>
+        </div>
+        <div class="topbar-right">
+          <span class="clock-chip" id="live-clock">--:--:--</span>
+          <button id="refresh-btn" class="btn btn-ghost btn-sm" title="同步最新連線資料">🔄 同步資料</button>
+          <div class="user-chip" id="user-chip"></div>
+          <button id="change-pwd-btn" class="btn btn-ghost btn-sm">改密碼</button>
+          <button id="logout-btn" class="btn btn-danger-outline btn-sm">登出</button>
+        </div>
+      </header>
+
+      <main class="content-area">
+        <!-- View: Reports -->
+        <section id="view-reports" class="view-section">
+          <div class="stats-row" id="report-stats"></div>
+          <div class="toolbar">
+            <input id="reports-search" type="search" class="input-search" placeholder="搜尋案件編號、大綱、承辦人、涉案人、幫派..." />
+            <div class="filter-pills" id="reports-status-tabs">
+              <button class="pill active" data-status="">全部</button>
+              <button class="pill" data-status="調查中">調查中</button>
+              <button class="pill" data-status="待辦">待辦</button>
+              <button class="pill" data-status="結案">結案</button>
+            </div>
+            <button class="btn btn-primary" id="goto-write-report-btn">+ 新增報告</button>
+          </div>
+          <div id="reports-list" class="cards-grid"></div>
+        </section>
+
+        <!-- View: Write / Edit Report -->
+        <section id="view-write-report" class="view-section hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <h3 id="report-form-heading">建立 CIU 案件調查報告</h3>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="cancel-edit-report-btn">取消編輯</button>
+            </div>
+            <form id="report-form" class="form-grid">
+              <input type="hidden" id="rf-id" />
+
+              <div class="field">
+                <label for="rf-case-number">案件編號 <span class="req">*</span></label>
+                <div class="input-with-btn">
+                  <input id="rf-case-number" type="text" required placeholder="例如 CASE-261212-001" />
+                  <button type="button" class="btn btn-ghost btn-sm" id="rf-auto-case-btn">自動產生</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="rf-status">案件狀態 <span class="req">*</span></label>
+                <select id="rf-status" required>
+                  <option value="調查中">調查中</option>
+                  <option value="待辦">待辦</option>
+                  <option value="結案">結案</option>
+                </select>
+              </div>
+
+              <div class="field col-span-2">
+                <label for="rf-title">案件標題（選填，留空將依大綱自動擷取）</label>
+                <input id="rf-title" type="text" placeholder="例如：南部工業區非法槍械交易埋伏案" />
+              </div>
+
+              <div class="field">
+                <label for="rf-handling-officer">承辦人員 <span class="req">*</span></label>
+                <input id="rf-handling-officer" type="text" required placeholder="姓名與警號" />
+                <div class="helper-row">
+                  <span>快速加入執勤警員：</span>
+                  <select id="rf-officer-picker" class="inline-select">
+                    <option value="">-- 選擇警員加入 --</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="rf-gang-id">關聯幫派（選填）</label>
+                <select id="rf-gang-id">
+                  <option value="">無關聯幫派</option>
+                </select>
+              </div>
+
+              <!-- Visibility / Access Level -->
+              <div class="field col-span-2 access-box">
+                <label for="rf-visibility">報告檢視級別設定 / 特定人選 <span class="req">*</span></label>
+                <select id="rf-visibility" required>
+                  <option value="all">全員公開（全體 CIU 組員以上皆可檢視）</option>
+                  <option value="deputy_plus">副主管以上限定（Deputy Supervisor / Supervisor / Commander）</option>
+                  <option value="supervisor_plus">部門主管以上限定（Supervisor / Commander）</option>
+                  <option value="commander">僅限部門長（Commander）</option>
+                  <option value="specific">指定特定人選可見（僅建立者與勾選之警員可檢視）</option>
+                </select>
+                <div id="rf-specific-users-wrap" class="specific-users-wrap hidden">
+                  <div class="specific-header">請勾選有權限檢視此報告之特定 CIU 警員（建立者預設自動保有權限）：</div>
+                  <div id="rf-specific-users-list" class="checkbox-grid"></div>
+                </div>
+              </div>
+
+              <!-- Suspects Multi-select -->
+              <div class="field col-span-2">
+                <div class="label-between">
+                  <label>涉案人員（可複選資料庫人物，或快速建檔）</label>
+                  <button type="button" class="btn btn-ghost btn-xs" id="rf-quick-suspect-btn">+ 快速新增涉案人</button>
+                </div>
+                <div id="rf-suspects-chips" class="checkbox-grid compact"></div>
+                <input id="rf-suspects-extra" type="text" class="mt-sm" placeholder="補充未建檔涉案人員或不明身分描述（選填）" />
+              </div>
+
+              <div class="field col-span-2">
+                <label for="rf-summary">案件大綱 <span class="req">*</span></label>
+                <textarea id="rf-summary" rows="3" required placeholder="簡述案件起因、時間地點、涉嫌罪名與重點摘要..."></textarea>
+              </div>
+
+              <div class="field col-span-2">
+                <label for="rf-process">案件過程 <span class="req">*</span></label>
+                <textarea id="rf-process" rows="6" required placeholder="詳細紀錄調查時間軸、偵訊過程、搜查發現與後續處置..."></textarea>
+              </div>
+
+              <div class="field col-span-2">
+                <label>相關照片附件（支援多張圖片上傳）</label>
+                <div id="rf-existing-photos" class="photo-preview-grid"></div>
+                <div class="upload-dropzone">
+                  <input id="rf-photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple />
+                  <p>點擊選取或拖曳圖片至此（PNG / JPG / WEBP，單張上限 8MB）</p>
+                </div>
+                <div id="rf-new-photos" class="photo-preview-grid"></div>
+              </div>
+
+              <div class="col-span-2 form-actions">
+                <button type="submit" class="btn btn-primary" id="rf-submit-btn">儲存並發布報告</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- View: Photos Gallery -->
+        <section id="view-photos" class="view-section hidden">
+          <div class="toolbar">
+            <input id="photos-search" type="search" class="input-search" placeholder="搜尋案件編號、證物編號、圖片說明..." />
+            <div class="filter-pills" id="photos-source-tabs">
+              <button class="pill active" data-source="">全部照片</button>
+              <button class="pill" data-source="report">案件報告照片</button>
+              <button class="pill" data-source="evidence">證物照片</button>
+            </div>
+          </div>
+          <div id="photos-grid" class="gallery-grid"></div>
+        </section>
+
+        <!-- View: Suspects -->
+        <section id="view-suspects" class="view-section hidden">
+          <div class="toolbar">
+            <input id="suspects-search" type="search" class="input-search" placeholder="搜尋姓名、綽號、CID、指紋、BBCall / 大哥大、幫派、狀態..." />
+            <button class="btn btn-primary" id="add-suspect-btn">+ 新增涉案人員</button>
+          </div>
+          <div id="suspects-grid" class="cards-grid"></div>
+        </section>
+
+        <!-- View: Register Evidence -->
+        <section id="view-register-evidence" class="view-section hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <h3 id="ev-form-heading">證物登記建檔</h3>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="cancel-edit-ev-btn">取消編輯</button>
+            </div>
+            <form id="evidence-form" class="form-grid">
+              <input type="hidden" id="ef-id" />
+              <div class="field">
+                <label for="ef-number">證物編號（格式 CIU-日期-編號）<span class="req">*</span></label>
+                <div class="input-with-btn">
+                  <input id="ef-number" type="text" required placeholder="CIU-261212-001" />
+                  <button type="button" class="btn btn-ghost btn-sm" id="ef-auto-num-btn">產生編號</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="ef-category">證物類別 <span class="req">*</span></label>
+                <select id="ef-category" required>
+                  <option value="槍械武器">槍械武器</option>
+                  <option value="彈藥配件">彈藥配件</option>
+                  <option value="毒品違禁品">毒品違禁品</option>
+                  <option value="贓款財物">贓款財物</option>
+                  <option value="電子設備">電子設備</option>
+                  <option value="載具相關">載具相關</option>
+                  <option value="生物跡證">生物跡證</option>
+                  <option value="其他">其他</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="ef-item-name">證物名稱 <span class="req">*</span></label>
+                <input id="ef-item-name" type="text" required placeholder="例如：Combat Pistol 改裝手槍" />
+              </div>
+
+              <div class="field">
+                <label for="ef-quantity">數量</label>
+                <input id="ef-quantity" type="text" value="1" placeholder="例如：2 把 / 500g" />
+              </div>
+
+              <div class="field">
+                <label for="ef-serial">序號 / 特徵編號</label>
+                <input id="ef-serial" type="text" placeholder="槍枝序號、IMEI 或車牌號碼" />
+              </div>
+
+              <div class="field">
+                <label for="ef-status">保管狀態</label>
+                <select id="ef-status">
+                  <option value="扣押保管中">扣押保管中</option>
+                  <option value="送驗鑑識中">送驗鑑識中</option>
+                  <option value="已移交法院">已移交法院</option>
+                  <option value="已發還">已發還</option>
+                  <option value="已銷毀">已銷毀</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="ef-report-id">關聯案件報告（選填）</label>
+                <select id="ef-report-id">
+                  <option value="">無關聯案件</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="ef-suspect-id">扣押對象（資料庫涉案人）</label>
+                <select id="ef-suspect-id">
+                  <option value="">無 / 下方手動填寫</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="ef-seized-from">扣押對象姓名補充</label>
+                <input id="ef-seized-from" type="text" placeholder="若未建檔可填寫扣押對象名稱" />
+              </div>
+
+              <div class="field">
+                <label for="ef-seized-loc">查獲 / 扣押地點</label>
+                <input id="ef-seized-loc" type="text" placeholder="例如：Rancho 4 號倉庫" />
+              </div>
+
+              <div class="field col-span-2">
+                <label for="ef-storage-loc">證物室保管位置</label>
+                <input id="ef-storage-loc" type="text" placeholder="例如：CIU 證物室 A-02 櫃" />
+              </div>
+
+              <div class="field col-span-2">
+                <label for="ef-desc">詳細描述與鏈條備註</label>
+                <textarea id="ef-desc" rows="3" placeholder="紀錄物品外觀、包裝狀態、採證備註..."></textarea>
+              </div>
+
+              <div class="field col-span-2">
+                <label>證物照片</label>
+                <div id="ef-existing-photos" class="photo-preview-grid"></div>
+                <div class="upload-dropzone">
+                  <input id="ef-photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple />
+                  <p>點擊上傳證物實體照片（支援多張）</p>
+                </div>
+                <div id="ef-new-photos" class="photo-preview-grid"></div>
+              </div>
+
+              <div class="col-span-2 form-actions">
+                <button type="submit" class="btn btn-primary" id="ef-submit-btn">完成證物登記</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- View: Evidence Database -->
+        <section id="view-evidence-list" class="view-section hidden">
+          <div class="toolbar">
+            <input id="evidence-search" type="search" class="input-search" placeholder="搜尋 CIU-日期-編號、物品名稱、序號、案件、扣押人..." />
+            <select id="evidence-cat-filter" class="filter-select">
+              <option value="">全部類別</option>
+              <option value="槍械武器">槍械武器</option>
+              <option value="彈藥配件">彈藥配件</option>
+              <option value="毒品違禁品">毒品違禁品</option>
+              <option value="贓款財物">贓款財物</option>
+              <option value="電子設備">電子設備</option>
+              <option value="載具相關">載具相關</option>
+              <option value="生物跡證">生物跡證</option>
+              <option value="其他">其他</option>
+            </select>
+            <select id="evidence-status-filter" class="filter-select">
+              <option value="">全部狀態</option>
+              <option value="扣押保管中">扣押保管中</option>
+              <option value="送驗鑑識中">送驗鑑識中</option>
+              <option value="已移交法院">已移交法院</option>
+              <option value="已發還">已發還</option>
+              <option value="已銷毀">已銷毀</option>
+            </select>
+            <button class="btn btn-primary" id="goto-reg-ev-btn">+ 證物登記</button>
+          </div>
+          <div id="evidence-table-wrap" class="panel table-panel"></div>
+        </section>
+
+        <!-- View: Gangs -->
+        <section id="view-gangs" class="view-section hidden">
+          <div class="toolbar">
+            <input id="gangs-search" type="search" class="input-search" placeholder="搜尋幫派名稱、簡稱、地盤、已知幹部..." />
+            <button class="btn btn-primary hidden" id="add-gang-btn">+ 建立幫派資料</button>
+          </div>
+          <div id="gangs-grid" class="cards-grid"></div>
+        </section>
+
+        <!-- View: Members & Permissions (Supervisor+) -->
+        <section id="view-members" class="view-section hidden">
+          <div class="toolbar">
+            <div>
+              <h3 class="section-sub">CIU 成員與權限管理（僅限 Supervisor 部門主管以上）</h3>
+            </div>
+            <button class="btn btn-primary" id="add-member-btn">+ 新增 CIU 警員帳號</button>
+          </div>
+          <div id="members-table-wrap" class="panel table-panel"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Generic Detail / Form Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-dialog" id="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-title">詳細資料</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="modal-close-btn">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="lightbox hidden">
+    <button type="button" class="lightbox-close" id="lightbox-close">✕</button>
+    <img id="lightbox-img" src="" alt="Preview" />
+    <div id="lightbox-caption" class="lightbox-caption"></div>
+  </div>
+
+  <script src="./static-adapter.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
