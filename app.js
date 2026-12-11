@@ -111,8 +111,10 @@ function fileToDataUrl(file) {
   });
 }
 
-function openModal(title, htmlContent) {
+function openModal(title, htmlContent, opts = {}) {
   document.getElementById('modal-title').textContent = title;
+  const dialog = document.getElementById('modal-dialog');
+  dialog.classList.toggle('wide', Boolean(opts.wide));
   const body = document.getElementById('modal-body');
   body.innerHTML = htmlContent;
   document.getElementById('modal-backdrop').classList.remove('hidden');
@@ -165,6 +167,41 @@ function showApp() {
   renderUserHeader();
 }
 
+const PERM_MODULES_UI = [
+  { key: 'reports', label: '案件報告', actions: ['view', 'create', 'edit', 'delete'] },
+  { key: 'photos', label: '檢視照片', actions: ['view'] },
+  { key: 'suspects', label: '涉案人員', actions: ['view', 'create', 'edit', 'delete'] },
+  { key: 'evidence', label: '證物登記與資料', actions: ['view', 'create', 'edit', 'delete'] },
+  { key: 'gangs', label: '各幫派資料', actions: ['view', 'create', 'edit', 'delete'] },
+  { key: 'members', label: '成員權限管理', actions: ['view', 'create', 'edit'] },
+];
+
+function getDefaultMatrixForRankClient(rank) {
+  const level = rank === 'Commander' ? 4 : rank === 'Supervisor' ? 3 : rank === 'Deputy Supervisor' ? 2 : 1;
+  return {
+    reports: { view: level >= 1, create: level >= 1, edit: level >= 2, delete: level >= 2 },
+    photos: { view: level >= 1 },
+    suspects: { view: level >= 1, create: level >= 1, edit: level >= 1, delete: level >= 2 },
+    evidence: { view: level >= 1, create: level >= 1, edit: level >= 2, delete: level >= 2 },
+    gangs: { view: level >= 1, create: level >= 2, edit: level >= 2, delete: level >= 2 },
+    members: { view: level >= 3, create: level >= 3, edit: level >= 3 },
+  };
+}
+
+function pickDefaultView() {
+  const p = state.user?.permissions;
+  if (!p) return 'reports';
+  if (p.can_view_reports) return 'reports';
+  if (p.can_create_report) return 'write-report';
+  if (p.can_view_photos) return 'photos';
+  if (p.can_view_suspects) return 'suspects';
+  if (p.can_create_evidence) return 'register-evidence';
+  if (p.can_view_evidence) return 'evidence-list';
+  if (p.can_view_gangs) return 'gangs';
+  if (p.can_manage_members) return 'members';
+  return 'reports';
+}
+
 function renderUserHeader() {
   const u = state.user;
   if (!u) return;
@@ -177,28 +214,48 @@ function renderUserHeader() {
     <span style="color:var(--text-muted)">(${esc(u.badge_number)})</span>
   `;
 
-  // Sidebar permission gating
-  const isSupervisorPlus = p.can_manage_members;
-  document.getElementById('nav-members').classList.toggle('hidden', !isSupervisorPlus);
-  document.getElementById('admin-divider').classList.toggle('hidden', !isSupervisorPlus);
-  document.getElementById('add-gang-btn').classList.toggle('hidden', !p.can_manage_gangs);
+  // Sidebar & toolbar permission gating based on customizable matrix
+  const navVis = {
+    reports: p.can_view_reports,
+    'write-report': p.can_create_report,
+    photos: p.can_view_photos,
+    suspects: p.can_view_suspects,
+    'register-evidence': p.can_create_evidence,
+    'evidence-list': p.can_view_evidence,
+    gangs: p.can_view_gangs,
+    members: p.can_manage_members,
+  };
+  document.querySelectorAll('#nav-menu .nav-item').forEach((btn) => {
+    const v = btn.dataset.view;
+    if (v in navVis) btn.classList.toggle('hidden', !navVis[v]);
+  });
+  document.getElementById('admin-divider').classList.toggle('hidden', !p.can_manage_members);
+
+  document.getElementById('goto-write-report-btn').classList.toggle('hidden', !p.can_create_report);
+  document.getElementById('add-suspect-btn').classList.toggle('hidden', !p.can_create_suspects);
+  document.getElementById('goto-reg-ev-btn').classList.toggle('hidden', !p.can_create_evidence);
+  document.getElementById('add-gang-btn').classList.toggle('hidden', !p.can_create_gangs);
+  document.getElementById('add-member-btn').classList.toggle('hidden', !p.can_create_members);
 
   const lines = [
-    `<strong>目前權限：${esc(p.rank_label)}</strong>`,
-    `• 建立報告 / 檢視照片 / 登記證物：✔`,
-    `• 編輯全部報告 / 刪除 / 建立幫派：${p.can_edit_all_reports ? '✔' : '✖ (需副主管+)'}`,
-    `• 編輯成員權限：${p.can_manage_members ? '✔' : '✖ (需主管+)'}`,
+    `<strong>職階：${esc(p.rank_label)}</strong>`,
+    `• 報告：${p.can_view_reports ? '看' : '-'}/${p.can_create_report ? '建' : '-'}/${p.can_edit_all_reports ? '改' : '-'}`,
+    `• 涉案人：${p.can_view_suspects ? '看' : '-'}/${p.can_create_suspects ? '建' : '-'}/${p.can_edit_suspects ? '改' : '-'}`,
+    `• 證物：${p.can_view_evidence ? '看' : '-'}/${p.can_create_evidence ? '建' : '-'}/${p.can_edit_evidence ? '改' : '-'}`,
+    `• 幫派：${p.can_view_gangs ? '看' : '-'}/${p.can_create_gangs ? '建' : '-'}/${p.can_edit_gangs ? '改' : '-'}`,
+    `• 成員管理：${p.can_manage_members ? '✔' : '✖'}`,
   ];
   document.getElementById('perm-summary').innerHTML = lines.join('<br>');
 }
 
 async function syncAllData() {
+  const p = state.user?.permissions || {};
   const [officersRes, gangsRes, suspectsRes, reportsRes, evidenceRes] = await Promise.all([
     api('/api/officers/directory'),
-    api('/api/gangs'),
-    api('/api/suspects'),
-    api('/api/reports'),
-    api('/api/evidence'),
+    p.can_view_gangs ? api('/api/gangs') : Promise.resolve({ gangs: [] }),
+    p.can_view_suspects ? api('/api/suspects') : Promise.resolve({ suspects: [] }),
+    p.can_view_reports ? api('/api/reports') : Promise.resolve({ reports: [] }),
+    p.can_view_evidence ? api('/api/evidence') : Promise.resolve({ evidence: [] }),
   ]);
   state.officers = officersRes.officers || [];
   state.gangs = gangsRes.gangs || [];
@@ -206,15 +263,26 @@ async function syncAllData() {
   state.reports = reportsRes.reports || [];
   state.evidence = evidenceRes.evidence || [];
 
-  if (state.user?.permissions?.can_manage_members) {
+  if (p.can_manage_members) {
     const memRes = await api('/api/members');
     state.members = memRes.members || [];
   }
 }
 
 async function switchView(viewName, options = {}) {
-  if (viewName === 'members' && !state.user?.permissions?.can_manage_members) {
-    toast('權限不足：僅限部門主管以上人員檢視成員權限管理。', 'error');
+  const p = state.user?.permissions || {};
+  const allowedMap = {
+    reports: p.can_view_reports,
+    'write-report': p.can_create_report || Boolean(options.editReport),
+    photos: p.can_view_photos,
+    suspects: p.can_view_suspects,
+    'register-evidence': p.can_create_evidence || Boolean(options.editEvidence),
+    'evidence-list': p.can_view_evidence,
+    gangs: p.can_view_gangs,
+    members: p.can_manage_members,
+  };
+  if (viewName in allowedMap && !allowedMap[viewName]) {
+    toast('權限不足：您目前沒有存取此項目的權限。', 'error');
     return;
   }
 
@@ -299,6 +367,8 @@ async function loadAndRenderReports() {
           <div class="card-tags">
             ${gangTag}
             ${suspectTags}
+            ${r.sse_data ? `<span class="badge badge-investigating">📄 SSE 報告</span>` : ''}
+            ${r.aar_data ? `<span class="badge badge-pending">📄 AAR 報告</span>` : ''}
             ${r.photos?.length ? `<span class="badge badge-neutral">🖼️ ${r.photos.length} 張照片</span>` : ''}
             ${r.evidence?.length ? `<span class="badge badge-neutral">📦 ${r.evidence.length} 件證物</span>` : ''}
           </div>
@@ -370,6 +440,9 @@ async function openReportDetail(reportId) {
           ${r.gang ? `<span class="badge badge-neutral" style="border-color:${esc(r.gang.color)};color:${esc(r.gang.color)}">🏴 ${esc(r.gang.name)}</span>` : ''}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm" id="modal-export-full-pdf">🖨️ 匯出 PDF</button>
+          ${r.sse_data ? `<button type="button" class="btn btn-ghost btn-sm" id="modal-export-sse-pdf">📄 匯出 SSE PDF</button>` : ''}
+          ${r.aar_data ? `<button type="button" class="btn btn-ghost btn-sm" id="modal-export-aar-pdf">📄 匯出 AAR PDF</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm" id="modal-copy-discord">📋 複製 Discord 格式</button>
           ${r.can_edit ? `<button type="button" class="btn btn-primary btn-sm" id="modal-edit-report">✏️ 編輯報告</button>` : ''}
           ${r.can_delete ? `<button type="button" class="btn btn-danger btn-sm" id="modal-delete-report">🗑️ 刪除</button>` : ''}
@@ -419,9 +492,41 @@ async function openReportDetail(reportId) {
         <div class="detail-label">相關照片附件</div>
         ${photosHtml}
       </div>
+
+      ${
+        r.sse_data
+          ? `<div class="detail-block">
+              <div class="detail-label">📄 SSE 敏感地點情報蒐集報告（已存檔）</div>
+              <div class="paper-preview">${window.CIUForms.buildSsePaperHtml(r.sse_data)}</div>
+            </div>`
+          : ''
+      }
+
+      ${
+        r.aar_data
+          ? `<div class="detail-block">
+              <div class="detail-label">📄 AAR 勤務行動後報告（已存檔）</div>
+              <div class="paper-preview">${window.CIUForms.buildAarPaperHtml(r.aar_data)}</div>
+            </div>`
+          : ''
+      }
     `;
 
-    const body = openModal(`案件卷宗 · ${r.case_number}`, html);
+    const body = openModal(`案件卷宗 · ${r.case_number}`, html, { wide: Boolean(r.sse_data || r.aar_data) });
+    body.querySelector('#modal-export-full-pdf')?.addEventListener('click', () => {
+      window.CIUForms.exportPdf({
+        title: `CIU-${r.case_number}`,
+        report: r,
+        sseData: r.sse_data || null,
+        aarData: r.aar_data || null,
+      });
+    });
+    body.querySelector('#modal-export-sse-pdf')?.addEventListener('click', () => {
+      window.CIUForms.exportPdf({ title: `CIU-SSE-${r.case_number}`, sseData: r.sse_data });
+    });
+    body.querySelector('#modal-export-aar-pdf')?.addEventListener('click', () => {
+      window.CIUForms.exportPdf({ title: `CIU-AAR-${r.case_number}`, aarData: r.aar_data });
+    });
     body.querySelectorAll('[data-zoom]').forEach((img) => {
       img.addEventListener('click', () => openLightbox(img.dataset.zoom, img.dataset.cap));
     });
@@ -538,6 +643,31 @@ async function prepareReportForm(editReport = null) {
   const selectedSuspectIds = new Set(isEdit ? (editReport.suspects || []).map((s) => s.id) : []);
   renderReportSuspectCheckboxes(selectedSuspectIds);
   renderReportFormPhotos();
+
+  // Official SSE & AAR forms
+  const formDefaults = {
+    case_no: document.getElementById('rf-case-number').value.trim(),
+    officer: state.user?.full_name || '',
+    badge: state.user?.badge_number || '',
+  };
+  const sseCb = document.getElementById('rf-enable-sse');
+  const aarCb = document.getElementById('rf-enable-aar');
+  const hasSse = Boolean(isEdit && editReport.sse_data);
+  const hasAar = Boolean(isEdit && editReport.aar_data);
+  sseCb.checked = hasSse;
+  aarCb.checked = hasAar;
+  document.getElementById('rf-sse-wrap').classList.toggle('hidden', !hasSse);
+  document.getElementById('rf-aar-wrap').classList.toggle('hidden', !hasAar);
+  window.CIUForms.renderSseEditor(
+    document.getElementById('rf-sse-editor'),
+    hasSse ? editReport.sse_data : null,
+    formDefaults
+  );
+  window.CIUForms.renderAarEditor(
+    document.getElementById('rf-aar-editor'),
+    hasAar ? editReport.aar_data : null,
+    formDefaults
+  );
 }
 
 function renderReportSuspectCheckboxes(selectedSet) {
@@ -750,7 +880,7 @@ async function openSuspectDetail(sid) {
             CID：${esc(s.cid || '-')} ｜ 指紋：<code>${esc(s.fingerprint || '-')}</code> ｜ BBCall / 大哥大：${esc(s.phone || '-')} ｜ 幫派：${esc(s.gang_name || '無')}
           </p>
           <div style="display:flex;gap:8px;margin-top:10px;">
-            <button type="button" class="btn btn-primary btn-sm" id="edit-suspect-modal-btn">✏️ 編輯檔案</button>
+            ${state.user.permissions.can_edit_suspects ? `<button type="button" class="btn btn-primary btn-sm" id="edit-suspect-modal-btn">✏️ 編輯檔案</button>` : ''}
             ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" id="del-suspect-modal-btn">🗑️ 刪除</button>` : ''}
           </div>
         </div>
@@ -779,7 +909,7 @@ async function openSuspectDetail(sid) {
     body.querySelectorAll('.jump-r').forEach((btn) => {
       btn.addEventListener('click', () => openReportDetail(Number.parseInt(btn.dataset.rid, 10)));
     });
-    body.querySelector('#edit-suspect-modal-btn').addEventListener('click', () => openSuspectFormModal(s));
+    body.querySelector('#edit-suspect-modal-btn')?.addEventListener('click', () => openSuspectFormModal(s));
     body.querySelector('#del-suspect-modal-btn')?.addEventListener('click', async () => {
       if (!confirm(`確定刪除涉案人員「${s.name}」檔案嗎？`)) return;
       await api(`/api/suspects/${s.id}`, { method: 'DELETE' });
@@ -1126,6 +1256,76 @@ function openEvidenceDetail(ev) {
 }
 
 /* ==================== GANGS ==================== */
+function renderGangTreeNodeHtml(gangNode, allGangs, highlightId, visited = new Set()) {
+  if (!gangNode || visited.has(gangNode.id)) return '';
+  visited.add(gangNode.id);
+  const children = allGangs.filter((x) => x.parent_gang_id === gangNode.id);
+  const isCurrent = gangNode.id === highlightId;
+  const relChips = [
+    gangNode.friendly_gangs?.length ? `<span style="color:#6ee7b7">🤝${gangNode.friendly_gangs.length}</span>` : '',
+    gangNode.hostile_gangs?.length ? `<span style="color:#fca5a5">⚔️${gangNode.hostile_gangs.length}</span>` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const childrenHtml = children.length
+    ? `<ul>${children.map((c) => renderGangTreeNodeHtml(c, allGangs, highlightId, visited)).join('')}</ul>`
+    : '';
+  return `
+    <li class="tree-li">
+      <button type="button" class="tree-node ${isCurrent ? 'active-node' : ''}" data-tree-gid="${gangNode.id}" style="border-top-color:${esc(gangNode.color || '#ef4444')}">
+        <span class="tree-node-title">${isCurrent ? '★ ' : ''}${esc(gangNode.name)}</span>
+        <span class="tree-node-sub">${gangNode.short_tag ? `[${esc(gangNode.short_tag)}] · ` : ''}威脅：${esc(gangNode.threat_level)} ${relChips}</span>
+      </button>
+      ${childrenHtml}
+    </li>
+  `;
+}
+
+function findGangTreeRoot(gangId, allGangs) {
+  let cur = allGangs.find((g) => g.id === gangId);
+  const seen = new Set();
+  while (cur && cur.parent_gang_id && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    const parent = allGangs.find((g) => g.id === cur.parent_gang_id);
+    if (!parent) break;
+    cur = parent;
+  }
+  return cur;
+}
+
+function buildGangRelationChipsHtml(gang) {
+  const friendlyHtml = gang.friendly_gangs?.length
+    ? gang.friendly_gangs
+        .map(
+          (fg) =>
+            `<button type="button" class="rel-pill rel-friendly jump-tree-gang" data-tree-gid="${fg.id}">🤝 ${esc(fg.name)}</button>`
+        )
+        .join('')
+    : '<span style="color:var(--text-muted);font-size:12px;">無標記友好幫派</span>';
+
+  const hostileHtml = gang.hostile_gangs?.length
+    ? gang.hostile_gangs
+        .map(
+          (hg) =>
+            `<button type="button" class="rel-pill rel-hostile jump-tree-gang" data-tree-gid="${hg.id}">⚔️ ${esc(hg.name)}</button>`
+        )
+        .join('')
+    : '<span style="color:var(--text-muted);font-size:12px;">無標記仇恨幫派</span>';
+
+  return `
+    <div class="tree-relations-box">
+      <div class="rel-group">
+        <div class="detail-label" style="color:#6ee7b7;">🤝 友好同盟幫派</div>
+        <div>${friendlyHtml}</div>
+      </div>
+      <div class="rel-group">
+        <div class="detail-label" style="color:#fca5a5;">⚔️ 仇恨敵對幫派</div>
+        <div>${hostileHtml}</div>
+      </div>
+    </div>
+  `;
+}
+
 async function loadAndRenderGangs() {
   const q = document.getElementById('gangs-search').value.trim();
   const params = new URLSearchParams();
@@ -1140,8 +1340,21 @@ async function loadAndRenderGangs() {
   }
 
   grid.innerHTML = state.gangs
-    .map(
-      (g) => `
+    .map((g) => {
+      const parentBadge = g.parent_gang
+        ? `<span class="badge badge-neutral">⬆ 上級：${esc(g.parent_gang.name)}</span>`
+        : '';
+      const childNames = g.child_gangs?.length
+        ? `<span class="badge badge-investigating">🌿 下方分支 (${g.child_gangs.length})：${esc(g.child_gangs.map((c) => c.name).join('、'))}</span>`
+        : '';
+      const friendlyBadge = g.friendly_gangs?.length
+        ? `<span class="badge badge-closed">🤝 友好 ${g.friendly_gangs.length}</span>`
+        : '';
+      const hostileBadge = g.hostile_gangs?.length
+        ? `<span class="badge badge-secret">⚔️ 仇恨 ${g.hostile_gangs.length}</span>`
+        : '';
+
+      return `
       <article class="mdt-card gang-card" data-gid="${g.id}">
         <div class="gang-stripe" style="background:${esc(g.color || '#ef4444')}"></div>
         <div class="card-top">
@@ -1155,11 +1368,15 @@ async function loadAndRenderGangs() {
         </div>
         <div class="card-desc">${esc(g.notes || '無情資描述')}</div>
         <div class="card-tags">
+          ${parentBadge}
+          ${childNames}
+          ${friendlyBadge}
+          ${hostileBadge}
           <span class="badge badge-neutral">👤 已知成員 ${g.suspect_count}</span>
           <span class="badge badge-neutral">📁 相關案件 ${g.report_count}</span>
         </div>
-      </article>`
-    )
+      </article>`;
+    })
     .join('');
 
   grid.querySelectorAll('.gang-card').forEach((card) => {
@@ -1167,10 +1384,63 @@ async function loadAndRenderGangs() {
   });
 }
 
+async function openAllGangsTreeModal() {
+  const allRes = await api('/api/gangs');
+  const allGangs = allRes.gangs || [];
+  state.gangs = allGangs;
+  const roots = allGangs.filter((g) => !g.parent_gang_id);
+
+  const treesHtml = roots.length
+    ? roots
+        .map((root) => {
+          return `
+            <div class="detail-block">
+              <div class="detail-label">主體勢力樹：${esc(root.name)}</div>
+              <div class="gang-tree-scroll">
+                <ul class="tree-ul">${renderGangTreeNodeHtml(root, allGangs, null)}</ul>
+              </div>
+              ${buildGangRelationChipsHtml(root)}
+            </div>
+          `;
+        })
+        .join('')
+    : '<div class="empty-state">尚無幫派資料可繪製樹狀圖。</div>';
+
+  const body = openModal(
+    '全幫派組織分支與外交關係樹狀圖（點擊節點可進入檔案）',
+    treesHtml,
+    { wide: true }
+  );
+
+  body.querySelectorAll('[data-tree-gid]').forEach((btn) => {
+    btn.addEventListener('click', () => openGangDetail(Number.parseInt(btn.dataset.treeGid, 10)));
+  });
+}
+
 async function openGangDetail(gid) {
   try {
-    const { gang: g, suspects, reports } = await api(`/api/gangs/${gid}`);
-    const canManage = state.user.permissions.can_manage_gangs;
+    const [{ gang: g, suspects, reports }, allRes] = await Promise.all([
+      api(`/api/gangs/${gid}`),
+      api('/api/gangs'),
+    ]);
+    const allGangs = allRes.gangs || [];
+    state.gangs = allGangs;
+    const canEdit = state.user.permissions.can_edit_gangs;
+    const canDelete = state.user.permissions.can_delete_gangs;
+
+    const rootGang = findGangTreeRoot(g.id, allGangs) || g;
+    const treeHtml = `
+      <div class="detail-block">
+        <div class="label-between" style="margin-bottom:8px;">
+          <div class="detail-label" style="margin:0;">🌳 幫派分支組織樹狀圖（點擊任意幫派節點可切換檢視）</div>
+          <button type="button" class="btn btn-ghost btn-xs" id="open-full-tree-btn">展開全幫派總覽</button>
+        </div>
+        <div class="gang-tree-scroll">
+          <ul class="tree-ul">${renderGangTreeNodeHtml(rootGang, allGangs, g.id)}</ul>
+        </div>
+        ${buildGangRelationChipsHtml(g)}
+      </div>
+    `;
 
     const suspectsHtml = suspects.length
       ? suspects
@@ -1200,13 +1470,16 @@ async function openGangDetail(gid) {
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;">${esc(g.name)} ${g.short_tag ? `<code>${esc(g.short_tag)}</code>` : ''}</h3>
+          ${g.parent_gang ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">⬆ 隸屬於上級幫派：<strong>${esc(g.parent_gang.name)}</strong></div>` : ''}
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <span class="badge ${g.threat_level === '極高' || g.threat_level === '高' ? 'badge-secret' : 'badge-pending'}">威脅等級：${esc(g.threat_level)}</span>
-          ${canManage ? `<button type="button" class="btn btn-primary btn-sm" id="edit-gang-btn">✏️ 編輯幫派</button>` : ''}
-          ${canManage ? `<button type="button" class="btn btn-danger btn-sm" id="del-gang-btn">🗑️ 刪除</button>` : ''}
+          ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" id="edit-gang-btn">✏️ 編輯幫派</button>` : ''}
+          ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" id="del-gang-btn">🗑️ 刪除</button>` : ''}
         </div>
       </div>
+
+      ${treeHtml}
 
       ${g.photo_path ? `<div style="margin-bottom:12px;"><img src="${esc(g.photo_path)}" data-zoom="${esc(g.photo_path)}" style="max-height:200px;border-radius:8px;cursor:zoom-in;border:1px solid var(--border);" /></div>` : ''}
 
@@ -1234,9 +1507,17 @@ async function openGangDetail(gid) {
         <div class="detail-label">關聯 CIU 案件</div>
         ${reportsHtml}
       </div>
-      `
+      `,
+      { wide: true }
     );
 
+    body.querySelectorAll('[data-tree-gid]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = Number.parseInt(btn.dataset.treeGid, 10);
+        if (targetId !== g.id) openGangDetail(targetId);
+      });
+    });
+    body.querySelector('#open-full-tree-btn')?.addEventListener('click', openAllGangsTreeModal);
     body.querySelectorAll('[data-zoom]').forEach((img) => {
       img.addEventListener('click', () => openLightbox(img.dataset.zoom, g.name));
     });
@@ -1261,6 +1542,55 @@ async function openGangDetail(gid) {
 
 function openGangFormModal(existing = null) {
   const isEdit = Boolean(existing);
+  const otherGangs = state.gangs.filter((x) => !existing || x.id !== existing.id);
+  const childSet = new Set(existing?.child_gang_ids || []);
+  const friendlySet = new Set(existing?.friendly_gang_ids || []);
+  const hostileSet = new Set(existing?.hostile_gang_ids || []);
+
+  const parentOpts = `<option value="">無（頂層主幫派 / 獨立勢力）</option>` +
+    otherGangs
+      .map(
+        (og) =>
+          `<option value="${og.id}" ${existing?.parent_gang_id === og.id ? 'selected' : ''}>${esc(og.name)}</option>`
+      )
+      .join('');
+
+  const childCheckboxes = otherGangs.length
+    ? otherGangs
+        .map(
+          (og) => `
+          <label class="check-chip">
+            <input type="checkbox" class="gm-child-cb" value="${og.id}" ${childSet.has(og.id) ? 'checked' : ''} />
+            <span>${esc(og.name)}</span>
+          </label>`
+        )
+        .join('')
+    : '<span style="color:var(--text-muted);font-size:12px;">尚無其他幫派可設為分支</span>';
+
+  const friendlyCheckboxes = otherGangs.length
+    ? otherGangs
+        .map(
+          (og) => `
+          <label class="check-chip">
+            <input type="checkbox" class="gm-friendly-cb" value="${og.id}" ${friendlySet.has(og.id) ? 'checked' : ''} />
+            <span>🤝 ${esc(og.name)}</span>
+          </label>`
+        )
+        .join('')
+    : '<span style="color:var(--text-muted);font-size:12px;">尚無其他幫派</span>';
+
+  const hostileCheckboxes = otherGangs.length
+    ? otherGangs
+        .map(
+          (og) => `
+          <label class="check-chip">
+            <input type="checkbox" class="gm-hostile-cb" value="${og.id}" ${hostileSet.has(og.id) ? 'checked' : ''} />
+            <span>⚔️ ${esc(og.name)}</span>
+          </label>`
+        )
+        .join('')
+    : '<span style="color:var(--text-muted);font-size:12px;">尚無其他幫派</span>';
+
   const body = openModal(
     isEdit ? `編輯幫派資料：${existing.name}` : '建立各幫派資料',
     `
@@ -1285,6 +1615,25 @@ function openGangFormModal(existing = null) {
             .join('')}
         </select>
       </div>
+
+      <div class="field col-span-2 access-box">
+        <label for="gm-parent">⬆ 上方主幫派（若此幫派為某大幫派的分支，請選擇上級）</label>
+        <select id="gm-parent">${parentOpts}</select>
+        <div class="specific-users-wrap" style="margin-top:12px;">
+          <div class="specific-header">🌿 下方分支幫派（可單選或多選將其他幫派設為此幫派的分支）：</div>
+          <div class="checkbox-grid compact">${childCheckboxes}</div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>🤝 友好同盟幫派（可複選）</label>
+        <div class="checkbox-grid compact">${friendlyCheckboxes}</div>
+      </div>
+      <div class="field">
+        <label>⚔️ 仇恨敵對幫派（可複選）</label>
+        <div class="checkbox-grid compact">${hostileCheckboxes}</div>
+      </div>
+
       <div class="field col-span-2">
         <label>主要活動地盤 / 據點</label>
         <input id="gm-territory" value="${esc(existing?.territory || '')}" placeholder="例如：Rancho / 南部工業區" />
@@ -1309,8 +1658,27 @@ function openGangFormModal(existing = null) {
         <button type="submit" class="btn btn-primary">${isEdit ? '儲存幫派變更' : '建立幫派資料'}</button>
       </div>
     </form>
-    `
+    `,
+    { wide: true }
   );
+
+  // Prevent friendly & hostile conflict automatically
+  body.querySelectorAll('.gm-friendly-cb').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) {
+        const opp = body.querySelector(`.gm-hostile-cb[value="${cb.value}"]`);
+        if (opp) opp.checked = false;
+      }
+    });
+  });
+  body.querySelectorAll('.gm-hostile-cb').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) {
+        const opp = body.querySelector(`.gm-friendly-cb[value="${cb.value}"]`);
+        if (opp) opp.checked = false;
+      }
+    });
+  });
 
   body.querySelector('#gang-modal-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1323,6 +1691,10 @@ function openGangFormModal(existing = null) {
         short_tag: body.querySelector('#gm-tag').value.trim(),
         color: body.querySelector('#gm-color').value,
         threat_level: body.querySelector('#gm-threat').value,
+        parent_gang_id: body.querySelector('#gm-parent').value || null,
+        child_gang_ids: [...body.querySelectorAll('.gm-child-cb:checked')].map((x) => Number(x.value)),
+        friendly_gang_ids: [...body.querySelectorAll('.gm-friendly-cb:checked')].map((x) => Number(x.value)),
+        hostile_gang_ids: [...body.querySelectorAll('.gm-hostile-cb:checked')].map((x) => Number(x.value)),
         territory: body.querySelector('#gm-territory').value.trim(),
         leaders: body.querySelector('#gm-leaders').value.trim(),
         vehicles_features: body.querySelector('#gm-vehicles').value.trim(),
@@ -1344,11 +1716,22 @@ function openGangFormModal(existing = null) {
   });
 }
 
-/* ==================== MEMBERS & PERMISSIONS (Supervisor+) ==================== */
+/* ==================== MEMBERS & PERMISSIONS ==================== */
+function summarizeMemberMatrix(m) {
+  const mx = m.permissions?.matrix || getDefaultMatrixForRankClient(m.rank);
+  const parts = [];
+  if (mx.reports?.edit) parts.push('改報告');
+  if (mx.gangs?.create || mx.gangs?.edit) parts.push('管幫派');
+  if (mx.evidence?.edit) parts.push('改證物');
+  if (mx.members?.view || mx.members?.edit) parts.push('管成員');
+  return parts.length ? parts.join(' · ') : '僅基本檢視/建立';
+}
+
 async function loadAndRenderMembers() {
   const res = await api('/api/members');
   state.members = res.members || [];
   const isCommander = state.user.rank === 'Commander';
+  const canEditMember = state.user.permissions.can_edit_members;
 
   const wrap = document.getElementById('members-table-wrap');
   wrap.innerHTML = `
@@ -1358,7 +1741,8 @@ async function loadAndRenderMembers() {
           <th>警員姓名</th>
           <th>警號</th>
           <th>登入帳號</th>
-          <th>目前職階 / 權限</th>
+          <th>職階</th>
+          <th>項目權限摘要</th>
           <th>帳號狀態</th>
           <th>最後登入</th>
           <th>操作</th>
@@ -1367,20 +1751,21 @@ async function loadAndRenderMembers() {
       <tbody>
         ${state.members
           .map((m) => {
-            const canEditThis = m.rank !== 'Commander' || isCommander;
+            const canEditThis = canEditMember && (m.rank !== 'Commander' || isCommander);
             return `
               <tr>
                 <td><strong>${esc(m.full_name)}</strong></td>
                 <td><code>${esc(m.badge_number)}</code></td>
                 <td>${esc(m.username)}</td>
                 <td><span class="rank-pill ${RANK_CLASS[m.rank] || 'rank-1'}">${esc(RANK_LABELS[m.rank] || m.rank)}</span></td>
+                <td><span class="badge badge-neutral">${esc(summarizeMemberMatrix(m))}</span></td>
                 <td>${m.active ? '<span class="badge badge-closed">啟用中</span>' : '<span class="badge badge-secret">已停用</span>'}</td>
                 <td>${fmtDate(m.last_login_at)}</td>
                 <td>
                   ${
                     canEditThis
-                      ? `<button type="button" class="btn btn-primary btn-xs edit-member-btn" data-mid="${m.id}">編輯權限 / 資料</button>`
-                      : `<span style="color:var(--text-muted);font-size:12px;">僅 Commander 可編輯</span>`
+                      ? `<button type="button" class="btn btn-primary btn-xs edit-member-btn" data-mid="${m.id}">調整權限 / 資料</button>`
+                      : `<span style="color:var(--text-muted);font-size:12px;">${m.rank === 'Commander' ? '僅 Commander 可編輯' : '唯讀'}</span>`
                   }
                 </td>
               </tr>
@@ -1403,9 +1788,21 @@ function openMemberFormModal(existing = null) {
   const isEdit = Boolean(existing);
   const isCommander = state.user.rank === 'Commander';
   const availableRanks = ['Member', 'Deputy Supervisor', 'Supervisor', ...(isCommander ? ['Commander'] : [])];
+  const initialMatrix = existing?.permissions?.matrix || getDefaultMatrixForRankClient(existing?.rank || 'Member');
+
+  const matrixRowsHtml = PERM_MODULES_UI.map((mod) => {
+    const cells = ['view', 'create', 'edit', 'delete']
+      .map((act) => {
+        if (!mod.actions.includes(act)) return `<td style="color:var(--text-muted);">-</td>`;
+        const checked = initialMatrix[mod.key]?.[act] ? 'checked' : '';
+        return `<td><input type="checkbox" class="mm-perm-cb" data-mod="${mod.key}" data-act="${act}" ${checked} /></td>`;
+      })
+      .join('');
+    return `<tr><td>${esc(mod.label)}</td>${cells}</tr>`;
+  }).join('');
 
   const body = openModal(
-    isEdit ? `編輯成員權限：${existing.full_name}` : '新增 CIU 警員帳號',
+    isEdit ? `調整成員權限：${existing.full_name}` : '新增 CIU 警員帳號',
     `
     <form id="member-modal-form" class="form-grid">
       <div class="field">
@@ -1425,12 +1822,15 @@ function openMemberFormModal(existing = null) {
         <input id="mm-password" type="password" ${isEdit ? '' : 'required'} placeholder="${isEdit ? '輸入新密碼才重設' : '至少 4 碼'}" />
       </div>
       <div class="field">
-        <label>職階與權限 <span class="req">*</span></label>
-        <select id="mm-rank">
-          ${availableRanks
-            .map((rk) => `<option value="${rk}" ${existing?.rank === rk ? 'selected' : ''}>${esc(RANK_LABELS[rk])}</option>`)
-            .join('')}
-        </select>
+        <label>職階 <span class="req">*</span></label>
+        <div class="input-with-btn">
+          <select id="mm-rank">
+            ${availableRanks
+              .map((rk) => `<option value="${rk}" ${existing?.rank === rk ? 'selected' : ''}>${esc(RANK_LABELS[rk])}</option>`)
+              .join('')}
+          </select>
+          <button type="button" class="btn btn-ghost btn-sm" id="apply-rank-defaults-btn">套用職階預設</button>
+        </div>
       </div>
       ${
         isEdit
@@ -1443,33 +1843,76 @@ function openMemberFormModal(existing = null) {
             </div>`
           : '<div></div>'
       }
-      <div class="col-span-2 detail-block" style="font-size:12px;color:var(--text-muted);margin:0;">
-        <strong>權限說明：</strong><br/>
-        • <strong>Member 部門組員</strong>：建立報告、檢視報告、檢視照片、檢視涉案人員、證物登記、證物資料、檢視幫派資料<br/>
-        • <strong>Deputy Supervisor 部門副主管</strong>：組員全權限 ＋ 編輯全部報告/刪除報告 ＋ 建立/編輯幫派 ＋ 編輯證物<br/>
-        • <strong>Supervisor 部門主管</strong>：副主管全權限 ＋ 編輯成員權限<br/>
-        • <strong>Commander 部門長</strong>：最高權限（可指派與管理 Supervisor / Commander）
+
+      <div class="field col-span-2">
+        <label>個別項目權限調整（可針對每位警員自由勾選「檢視 / 建立 / 修改 / 刪除」）</label>
+        <table class="perm-matrix-table">
+          <thead>
+            <tr>
+              <th>功能項目</th>
+              <th>檢視</th>
+              <th>建立</th>
+              <th>修改</th>
+              <th>刪除</th>
+            </tr>
+          </thead>
+          <tbody>${matrixRowsHtml}</tbody>
+        </table>
       </div>
+
       <div class="col-span-2 form-actions">
         <button type="submit" class="btn btn-primary">${isEdit ? '儲存權限設定' : '建立成員帳號'}</button>
       </div>
     </form>
-    `
+    `,
+    { wide: true }
   );
+
+  function applyRankDefaults(rankVal) {
+    const def = getDefaultMatrixForRankClient(rankVal);
+    body.querySelectorAll('.mm-perm-cb').forEach((cb) => {
+      cb.checked = Boolean(def[cb.dataset.mod]?.[cb.dataset.act]);
+    });
+  }
+
+  body.querySelector('#apply-rank-defaults-btn').addEventListener('click', () => {
+    applyRankDefaults(body.querySelector('#mm-rank').value);
+    toast('已套用該職階之預設權限勾選（儲存後生效）。', 'info');
+  });
+
+  if (!isEdit) {
+    body.querySelector('#mm-rank').addEventListener('change', (e) => {
+      applyRankDefaults(e.target.value);
+    });
+  }
 
   body.querySelector('#member-modal-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
+      const permissionsMatrix = {};
+      for (const mod of PERM_MODULES_UI) {
+        permissionsMatrix[mod.key] = {};
+        for (const act of mod.actions) {
+          const cb = body.querySelector(`.mm-perm-cb[data-mod="${mod.key}"][data-act="${act}"]`);
+          permissionsMatrix[mod.key][act] = Boolean(cb?.checked);
+        }
+      }
+
       if (isEdit) {
         const payload = {
           full_name: body.querySelector('#mm-fullname').value.trim(),
           badge_number: body.querySelector('#mm-badge').value.trim(),
           rank: body.querySelector('#mm-rank').value,
           active: body.querySelector('#mm-active').value === '1',
+          permissions_matrix: permissionsMatrix,
         };
         const pwd = body.querySelector('#mm-password').value;
         if (pwd) payload.reset_password = pwd;
-        await api(`/api/members/${existing.id}`, { method: 'PATCH', body: payload });
+        const res = await api(`/api/members/${existing.id}`, { method: 'PATCH', body: payload });
+        if (existing.id === state.user.id && res.member) {
+          state.user = res.member;
+          renderUserHeader();
+        }
         toast('已更新成員權限與資料。', 'success');
       } else {
         await api('/api/members', {
@@ -1480,6 +1923,7 @@ function openMemberFormModal(existing = null) {
             username: body.querySelector('#mm-username').value.trim(),
             password: body.querySelector('#mm-password').value,
             rank: body.querySelector('#mm-rank').value,
+            permissions_matrix: permissionsMatrix,
           },
         });
         toast('已新增 CIU 警員帳號。', 'success');
@@ -1533,7 +1977,7 @@ function bindEvents() {
       state.user = res.user;
       showApp();
       await syncAllData();
-      await switchView('reports');
+      await switchView(pickDefaultView());
       toast(`歡迎值勤，${state.user.full_name}`, 'success');
     } catch (err) {
       toast(err.message, 'error');
@@ -1666,6 +2110,23 @@ function bindEvents() {
     renderReportFormPhotos();
   });
 
+  document.getElementById('rf-enable-sse').addEventListener('change', (e) => {
+    document.getElementById('rf-sse-wrap').classList.toggle('hidden', !e.target.checked);
+  });
+  document.getElementById('rf-enable-aar').addEventListener('change', (e) => {
+    document.getElementById('rf-aar-wrap').classList.toggle('hidden', !e.target.checked);
+  });
+  document.getElementById('rf-export-sse-pdf').addEventListener('click', () => {
+    const sseData = window.CIUForms.readSseEditor(document.getElementById('rf-sse-editor'));
+    const caseNo = document.getElementById('rf-case-number').value.trim() || 'DRAFT';
+    window.CIUForms.exportPdf({ title: `CIU-SSE-${caseNo}`, sseData });
+  });
+  document.getElementById('rf-export-aar-pdf').addEventListener('click', () => {
+    const aarData = window.CIUForms.readAarEditor(document.getElementById('rf-aar-editor'));
+    const caseNo = document.getElementById('rf-case-number').value.trim() || 'DRAFT';
+    window.CIUForms.exportPdf({ title: `CIU-AAR-${caseNo}`, aarData });
+  });
+
   document.getElementById('report-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -1673,6 +2134,10 @@ function bindEvents() {
       const suspectIds = [...document.querySelectorAll('.rf-suspect-cb:checked')].map((cb) => Number(cb.value));
       const allowedUserIds = [...document.querySelectorAll('.rf-allowed-user:checked')].map((cb) => Number(cb.value));
       const visibilityMode = document.getElementById('rf-visibility').value;
+      const sseEnabled = document.getElementById('rf-enable-sse').checked;
+      const aarEnabled = document.getElementById('rf-enable-aar').checked;
+      const sseData = sseEnabled ? window.CIUForms.readSseEditor(document.getElementById('rf-sse-editor')) : null;
+      const aarData = aarEnabled ? window.CIUForms.readAarEditor(document.getElementById('rf-aar-editor')) : null;
 
       const basePayload = {
         case_number: document.getElementById('rf-case-number').value.trim(),
@@ -1686,6 +2151,8 @@ function bindEvents() {
         suspect_names_extra: document.getElementById('rf-suspects-extra').value.trim(),
         summary: document.getElementById('rf-summary').value.trim(),
         process_log: document.getElementById('rf-process').value.trim(),
+        sse_data: sseData,
+        aar_data: aarData,
       };
 
       if (editId) {
@@ -1804,6 +2271,7 @@ function bindEvents() {
 
   // Gangs
   document.getElementById('gangs-search').addEventListener('input', loadAndRenderGangs);
+  document.getElementById('view-gang-tree-btn').addEventListener('click', openAllGangsTreeModal);
   document.getElementById('add-gang-btn').addEventListener('click', () => openGangFormModal(null));
 
   // Members
@@ -1818,7 +2286,7 @@ async function init() {
     state.user = res.user;
     showApp();
     await syncAllData();
-    await switchView('reports');
+    await switchView(pickDefaultView());
   } catch {
     showLogin();
   }

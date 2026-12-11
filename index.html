@@ -242,6 +242,39 @@
                 <div id="rf-new-photos" class="photo-preview-grid"></div>
               </div>
 
+              <!-- Official CIU Word Form Attachments (SSE & AAR) -->
+              <div class="field col-span-2 access-box">
+                <div class="label-between" style="flex-wrap:wrap;gap:8px;">
+                  <label>制式公文表單（可直接填寫並隨報告存檔，支援匯出 PDF）</label>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <label class="check-chip" style="padding:5px 10px;">
+                      <input type="checkbox" id="rf-enable-sse" />
+                      <span>📄 SSE 敏感地點情報蒐集報告</span>
+                    </label>
+                    <label class="check-chip" style="padding:5px 10px;">
+                      <input type="checkbox" id="rf-enable-aar" />
+                      <span>📄 AAR 勤務行動後報告</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div id="rf-sse-wrap" class="doc-form-wrap hidden">
+                  <div class="doc-toolbar">
+                    <strong>SSE 敏感地點情報蒐集報告表單</strong>
+                    <button type="button" class="btn btn-ghost btn-xs" id="rf-export-sse-pdf">🖨️ 匯出 SSE PDF</button>
+                  </div>
+                  <div id="rf-sse-editor"></div>
+                </div>
+
+                <div id="rf-aar-wrap" class="doc-form-wrap hidden">
+                  <div class="doc-toolbar">
+                    <strong>AAR 勤務行動後報告表單</strong>
+                    <button type="button" class="btn btn-ghost btn-xs" id="rf-export-aar-pdf">🖨️ 匯出 AAR PDF</button>
+                  </div>
+                  <div id="rf-aar-editor"></div>
+                </div>
+              </div>
+
               <div class="col-span-2 form-actions">
                 <button type="submit" class="btn btn-primary" id="rf-submit-btn">儲存並發布報告</button>
               </div>
@@ -410,7 +443,8 @@
         <!-- View: Gangs -->
         <section id="view-gangs" class="view-section hidden">
           <div class="toolbar">
-            <input id="gangs-search" type="search" class="input-search" placeholder="搜尋幫派名稱、簡稱、地盤、已知幹部..." />
+            <input id="gangs-search" type="search" class="input-search" placeholder="搜尋幫派名稱、簡稱、地盤、已知幹部、分支..." />
+            <button class="btn btn-ghost" id="view-gang-tree-btn">🌳 檢視幫派樹狀圖</button>
             <button class="btn btn-primary hidden" id="add-gang-btn">+ 建立幫派資料</button>
           </div>
           <div id="gangs-grid" class="cards-grid"></div>
@@ -420,9 +454,9 @@
         <section id="view-members" class="view-section hidden">
           <div class="toolbar">
             <div>
-              <h3 class="section-sub">CIU 成員與權限管理（僅限 Supervisor 部門主管以上）</h3>
+              <h3 class="section-sub">CIU 成員與權限管理（可個別調整各項目之檢視 / 建立 / 修改 / 刪除）</h3>
             </div>
-            <button class="btn btn-primary" id="add-member-btn">+ 新增 CIU 警員帳號</button>
+            <button class="btn btn-primary hidden" id="add-member-btn">+ 新增 CIU 警員帳號</button>
           </div>
           <div id="members-table-wrap" class="panel table-panel"></div>
         </section>
@@ -448,7 +482,11 @@
     <div id="lightbox-caption" class="lightbox-caption"></div>
   </div>
 
+  <!-- Dedicated A4 Print / PDF Container -->
+  <div id="print-root" class="print-root"></div>
+
   <script src="./static-adapter.js"></script>
+  <script src="./forms-pdf.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
