@@ -18,6 +18,63 @@
     }).format(new Date());
   }
 
+  function blobToCompressedDataUrl(blob, maxDim = 1200, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取圖片失敗'));
+      reader.onload = () => {
+        const rawUrl = reader.result;
+        if (typeof rawUrl !== 'string' || rawUrl.startsWith('data:image/gif')) {
+          resolve(rawUrl);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch {
+            resolve(rawUrl);
+          }
+        };
+        img.onerror = () => resolve(rawUrl);
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function urlToDataUrl(url) {
+    if (!url || url.startsWith('data:')) return url;
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => resolve(url);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return url;
+    }
+  }
+
   const SSE_SITE_NATURES = [
     '一般住宅 Residential Property',
     '商業場所 Commercial Property',
@@ -125,9 +182,9 @@
       },
       purpose: '',
       observations: [
-        { code: '01', time: '', matter: '', attachment: '' },
-        { code: '02', time: '', matter: '', attachment: '' },
-        { code: '03', time: '', matter: '', attachment: '' },
+        { code: '01', time: '', matter: '', attachment: '', attachment_image: '' },
+        { code: '02', time: '', matter: '', attachment: '', attachment_image: '' },
+        { code: '03', time: '', matter: '', attachment: '', attachment_image: '' },
       ],
       obs_notes: '',
       linked_entities: [
@@ -211,9 +268,9 @@
         notes: '',
       },
       proceeds: [
-        { code: '01', name: '', qty_amount: '', time: '', att_no: '', status: '' },
-        { code: '02', name: '', qty_amount: '', time: '', att_no: '', status: '' },
-        { code: '03', name: '', qty_amount: '', time: '', att_no: '', status: '' },
+        { code: '01', name: '', qty_amount: '', time: '', att_no: '', att_image: '', status: '' },
+        { code: '02', name: '', qty_amount: '', time: '', att_no: '', att_image: '', status: '' },
+        { code: '03', name: '', qty_amount: '', time: '', att_no: '', att_image: '', status: '' },
       ],
       proceeds_custody: '',
       le_contact: {
@@ -295,18 +352,36 @@
     `;
   }
 
+  function renderCellHtml(c, row = {}) {
+    if (c.type === 'image_text') {
+      const imgVal = row[c.imageKey] || '';
+      return `
+        <td class="doc-img-cell">
+          <div class="doc-img-input-row">
+            <input type="text" data-col="${c.key}" value="${esc(row[c.key] || '')}" placeholder="輸入編號/說明或 Ctrl+V 貼圖" />
+            <label class="btn btn-ghost btn-xs doc-img-pick" title="選擇圖片上傳">
+              📷
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="doc-cell-file" hidden />
+            </label>
+          </div>
+          <input type="hidden" data-img-col="${c.imageKey}" value="${esc(imgVal)}" />
+          <div class="doc-cell-preview ${imgVal ? '' : 'hidden'}">
+            <img src="${esc(imgVal)}" />
+            <button type="button" class="btn btn-danger-outline btn-xs doc-cell-img-rm">✕ 移除圖片</button>
+          </div>
+        </td>
+      `;
+    }
+    return `<td><input type="text" data-col="${c.key}" value="${esc(row[c.key] || '')}" placeholder="${esc(c.placeholder || '')}" /></td>`;
+  }
+
   function renderDynamicTable(tableId, columns, rows, prefixBase = '') {
     const head = columns.map((c) => `<th>${esc(c.label)}</th>`).join('') + '<th style="width:48px;">刪</th>';
     const body = (rows || [])
       .map(
         (row) => `
         <tr class="doc-dyn-row">
-          ${columns
-            .map(
-              (c) =>
-                `<td><input type="text" data-col="${c.key}" value="${esc(row[c.key] || '')}" placeholder="${esc(c.placeholder || '')}" /></td>`
-            )
-            .join('')}
+          ${columns.map((c) => renderCellHtml(c, row)).join('')}
           <td><button type="button" class="btn btn-danger-outline btn-xs doc-del-row">✕</button></td>
         </tr>`
       )
@@ -320,6 +395,16 @@
         <button type="button" class="btn btn-ghost btn-xs doc-add-row" style="margin-top:6px;">+ 新增一列</button>
       </div>
     `;
+  }
+
+  function setCellImage(cellEl, dataUrl) {
+    const hiddenInp = cellEl.querySelector('input[data-img-col]');
+    const preview = cellEl.querySelector('.doc-cell-preview');
+    const img = preview?.querySelector('img');
+    if (!hiddenInp || !preview || !img) return;
+    hiddenInp.value = dataUrl || '';
+    img.src = dataUrl || '';
+    preview.classList.toggle('hidden', !dataUrl);
   }
 
   function bindDynamicTables(container, tableConfigs) {
@@ -336,11 +421,11 @@
         tr.innerHTML =
           cfg.columns
             .map((c, idx) => {
-              let val = '';
+              const rowInit = {};
               if (idx === 0 && c.key === 'code') {
-                val = prefix ? `${prefix}${String(nextIdx).padStart(2, '0')}` : String(nextIdx).padStart(2, '0');
+                rowInit[c.key] = prefix ? `${prefix}${String(nextIdx).padStart(2, '0')}` : String(nextIdx).padStart(2, '0');
               }
-              return `<td><input type="text" data-col="${c.key}" value="${esc(val)}" placeholder="${esc(c.placeholder || '')}" /></td>`;
+              return renderCellHtml(c, rowInit);
             })
             .join('') + `<td><button type="button" class="btn btn-danger-outline btn-xs doc-del-row">✕</button></td>`;
         tbody.appendChild(tr);
@@ -353,6 +438,43 @@
         const tbody = del.closest('tbody');
         if (tbody.querySelectorAll('tr').length > 1) {
           del.closest('tr').remove();
+        }
+        return;
+      }
+      const rmImg = e.target.closest('.doc-cell-img-rm');
+      if (rmImg) {
+        const cell = rmImg.closest('.doc-img-cell');
+        if (cell) setCellImage(cell, '');
+      }
+    });
+
+    container.addEventListener('change', async (e) => {
+      const fileInp = e.target.closest('.doc-cell-file');
+      if (!fileInp || !fileInp.files?.[0]) return;
+      const cell = fileInp.closest('.doc-img-cell');
+      try {
+        const dataUrl = await blobToCompressedDataUrl(fileInp.files[0]);
+        setCellImage(cell, dataUrl);
+      } catch {
+        // ignore
+      }
+      fileInp.value = '';
+    });
+
+    container.addEventListener('paste', async (e) => {
+      const cell = e.target.closest('.doc-img-cell');
+      if (!cell) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          e.preventDefault();
+          const blob = item.getAsFile();
+          if (blob) {
+            const dataUrl = await blobToCompressedDataUrl(blob);
+            setCellImage(cell, dataUrl);
+          }
+          break;
         }
       }
     });
@@ -367,6 +489,9 @@
       tr.querySelectorAll('input[data-col]').forEach((inp) => {
         obj[inp.dataset.col] = inp.value.trim();
       });
+      tr.querySelectorAll('input[data-img-col]').forEach((inp) => {
+        obj[inp.dataset.imgCol] = inp.value;
+      });
       rows.push(obj);
     });
     return rows;
@@ -379,7 +504,7 @@
         { key: 'code', label: '編號' },
         { key: 'time', label: '觀察時間' },
         { key: 'matter', label: '觀察事項' },
-        { key: 'attachment', label: '相關佐證附件' },
+        { key: 'attachment', label: '相關佐證附件（可打字或貼圖）', type: 'image_text', imageKey: 'attachment_image' },
       ],
     },
     linked_entities: {
@@ -467,7 +592,7 @@
       </div>
 
       <div class="doc-sec">
-        <div class="doc-sec-title">肆、現場觀察紀錄 | SITE OBSERVATIONS</div>
+        <div class="doc-sec-title">肆、現場觀察紀錄 | SITE OBSERVATIONS（相關佐證附件欄可直接打字，或點輸入框按 Ctrl+V 貼上／點擊 📷 上傳圖片）</div>
         ${renderDynamicTable('observations', SSE_TABLES.observations.columns, d.observations, '')}
         <div class="field mt-sm"><label>補充說明</label><textarea rows="2" data-sse="obs_notes">${esc(d.obs_notes)}</textarea></div>
       </div>
@@ -579,7 +704,7 @@
         { key: 'name', label: '物品名稱' },
         { key: 'qty_amount', label: '數量／金額' },
         { key: 'time', label: '取得時間' },
-        { key: 'att_no', label: '影像附件編號' },
+        { key: 'att_no', label: '影像附件編號（可打字或貼圖）', type: 'image_text', imageKey: 'att_image' },
         { key: 'status', label: '處置狀態' },
       ],
     },
@@ -650,7 +775,7 @@
       </div>
 
       <div class="doc-sec">
-        <div class="doc-sec-title">陸、不法所得及證物紀錄 | ILLICIT PROCEEDS AND EVIDENCE</div>
+        <div class="doc-sec-title">陸、不法所得及證物紀錄 | ILLICIT PROCEEDS AND EVIDENCE（影像附件欄可直接打字，或點輸入框按 Ctrl+V 貼上／點擊 📷 上傳圖片）</div>
         ${renderDynamicTable('proceeds', AAR_TABLES.proceeds.columns, d.proceeds, '')}
         <div class="field mt-sm"><label>物品移交及保管情形</label><textarea rows="2" data-aar="proceeds_custody">${esc(d.proceeds_custody)}</textarea></div>
       </div>
@@ -739,7 +864,7 @@
     return out;
   }
 
-  /* ==================== OFFICIAL WORD-LAYOUT PRINT / PDF RENDERER ==================== */
+  /* ==================== OFFICIAL WORD-LAYOUT PRINT / PDF / WORD (.doc) RENDERER ==================== */
   function checksLine(options, selected = []) {
     const set = new Set(selected || []);
     return options.map((opt) => `${set.has(opt) ? '☑' : '☐'} ${esc(opt)}`).join('&nbsp;&nbsp;&nbsp;');
@@ -753,9 +878,21 @@
 
   function dataTable(cols, rows) {
     return `<table class="pdf-table">
-      <thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr></thead>
+      <thead><tr>${cols.map((c) => `<th>${esc(c.label.replace(/（可打字或貼圖）/g, ''))}</th>`).join('')}</tr></thead>
       <tbody>${(rows || [])
-        .map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c.key] || '')}</td>`).join('')}</tr>`)
+        .map(
+          (r) =>
+            `<tr>${cols
+              .map((c) => {
+                const txt = esc(r[c.key] || '');
+                const imgSrc = c.imageKey && r[c.imageKey] ? r[c.imageKey] : '';
+                if (imgSrc) {
+                  return `<td>${txt ? `<div>${txt}</div>` : ''}<img class="pdf-cell-img" src="${esc(imgSrc)}" width="160" style="max-width:160px;max-height:110px;display:block;margin-top:4px;border:1px solid #9ca3af;" /></td>`;
+                }
+                return `<td>${txt}</td>`;
+              })
+              .join('')}</tr>`
+        )
         .join('')}</tbody>
     </table>`;
   }
@@ -1000,53 +1137,51 @@
     `;
   }
 
+  function buildReportOverviewPaperHtml(report, resolvedPhotos = null) {
+    const suspectStr = [
+      ...(report.suspects || []).map((s) => `${s.name}${s.alias ? ` (${s.alias})` : ''}`),
+      ...(report.suspect_names_extra ? [report.suspect_names_extra] : []),
+    ].join('、') || '無';
+    const photoList = resolvedPhotos || report.photos || [];
+    const photosHtml = photoList.length
+      ? `<div class="pdf-photos">${photoList
+          .map(
+            (p) =>
+              `<div class="pdf-photo-item"><img src="${esc(p.file_path)}" width="240" style="max-width:240px;max-height:180px;" /><div>${esc(p.caption || '')}</div></div>`
+          )
+          .join('')}</div>`
+      : '';
+    return `
+      <div class="pdf-doc">
+        <div class="pdf-header">
+          <div class="pdf-org">CRIMINAL INTELLIGENCE UNIT</div>
+          <div class="pdf-title">CIU CASE INVESTIGATION REPORT</div>
+          <div class="pdf-subtitle">刑事調查科案件報告 · ${esc(report.case_number)}</div>
+          <div class="pdf-class">FOR OFFICIAL USE ONLY — 僅供公務使用</div>
+        </div>
+        ${kvTable([
+          ['案件編號', report.case_number],
+          ['案件標題', report.title],
+          ['案件狀態', report.status],
+          ['機密級別', report.visibility_label || report.visibility_mode],
+          ['承辦人員', report.handling_officer],
+          ['關聯幫派', report.gang?.name || '無'],
+          ['涉案人員', suspectStr],
+        ])}
+        <div class="pdf-sec"><h4>案件大綱</h4><div class="pdf-box pre-wrap">${esc(report.summary)}</div></div>
+        <div class="pdf-sec"><h4>案件過程</h4><div class="pdf-box pre-wrap">${esc(report.process_log)}</div></div>
+        ${photosHtml ? `<div class="pdf-sec"><h4>相關照片附件</h4>${photosHtml}</div>` : ''}
+      </div>
+    `;
+  }
+
   function exportPdf({ title, sseData = null, aarData = null, report = null }) {
     const printRoot = document.getElementById('print-root');
     if (!printRoot) return;
     const chunks = [];
-
-    if (report) {
-      const suspectStr = [
-        ...(report.suspects || []).map((s) => `${s.name}${s.alias ? ` (${s.alias})` : ''}`),
-        ...(report.suspect_names_extra ? [report.suspect_names_extra] : []),
-      ].join('、') || '無';
-      const photosHtml = report.photos?.length
-        ? `<div class="pdf-photos">${report.photos
-            .map(
-              (p) => `<div class="pdf-photo-item"><img src="${esc(p.file_path)}" /><div>${esc(p.caption || '')}</div></div>`
-            )
-            .join('')}</div>`
-        : '';
-      chunks.push(`
-        <div class="pdf-doc">
-          <div class="pdf-header">
-            <div class="pdf-org">CRIMINAL INTELLIGENCE UNIT</div>
-            <div class="pdf-title">CIU CASE INVESTIGATION REPORT</div>
-            <div class="pdf-subtitle">刑事調查科案件報告 · ${esc(report.case_number)}</div>
-            <div class="pdf-class">FOR OFFICIAL USE ONLY — 僅供公務使用</div>
-          </div>
-          ${kvTable([
-            ['案件編號', report.case_number],
-            ['案件標題', report.title],
-            ['案件狀態', report.status],
-            ['機密級別', report.visibility_label || report.visibility_mode],
-            ['承辦人員', report.handling_officer],
-            ['關聯幫派', report.gang?.name || '無'],
-            ['涉案人員', suspectStr],
-          ])}
-          <div class="pdf-sec"><h4>案件大綱</h4><div class="pdf-box pre-wrap">${esc(report.summary)}</div></div>
-          <div class="pdf-sec"><h4>案件過程</h4><div class="pdf-box pre-wrap">${esc(report.process_log)}</div></div>
-          ${photosHtml ? `<div class="pdf-sec"><h4>相關照片附件</h4>${photosHtml}</div>` : ''}
-        </div>
-      `);
-    }
-
-    if (sseData) {
-      chunks.push(buildSsePaperHtml(sseData));
-    }
-    if (aarData) {
-      chunks.push(buildAarPaperHtml(aarData));
-    }
+    if (report) chunks.push(buildReportOverviewPaperHtml(report));
+    if (sseData) chunks.push(buildSsePaperHtml(sseData));
+    if (aarData) chunks.push(buildAarPaperHtml(aarData));
 
     printRoot.innerHTML = chunks.join('<div class="pdf-page-break"></div>');
     const prevTitle = document.title;
@@ -1055,6 +1190,65 @@
       window.print();
       document.title = prevTitle;
     }, 120);
+  }
+
+  async function exportWord({ title, sseData = null, aarData = null, report = null }) {
+    const chunks = [];
+    if (report) {
+      const resolvedPhotos = await Promise.all(
+        (report.photos || []).map(async (p) => ({
+          ...p,
+          file_path: await urlToDataUrl(p.file_path),
+        }))
+      );
+      chunks.push(buildReportOverviewPaperHtml(report, resolvedPhotos));
+    }
+    if (sseData) chunks.push(buildSsePaperHtml(sseData));
+    if (aarData) chunks.push(buildAarPaperHtml(aarData));
+
+    const bodyHtml = chunks.join('<br clear="all" style="page-break-before:always;" />');
+    const wordHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8" />
+  <title>${esc(title || 'CIU-Report')}</title>
+  <style>
+    @page { size: A4; margin: 1.5cm; }
+    body { font-family: "PMingLiU", "Microsoft JhengHei", serif; color: #111827; font-size: 11pt; }
+    .pdf-header { text-align: center; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 12px; }
+    .pdf-org { font-size: 10pt; font-weight: bold; letter-spacing: 2px; color: #374151; }
+    .pdf-title { font-size: 14pt; font-weight: bold; }
+    .pdf-subtitle { font-size: 13pt; font-weight: bold; }
+    .pdf-class { font-size: 9pt; font-weight: bold; color: #991b1b; margin-top: 3px; }
+    .pdf-meta { font-size: 9pt; color: #4b5563; margin-top: 3px; }
+    .pdf-sec { margin-bottom: 10px; }
+    h4 { margin: 8px 0 4px; font-size: 11pt; background: #e5e7eb; padding: 4px 8px; border-left: 4px solid #1e3a8a; }
+    .pdf-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 10pt; }
+    .pdf-table th, .pdf-table td { border: 1px solid #4b5563; padding: 5px 7px; vertical-align: top; }
+    .pdf-table th { background: #f3f4f6; font-weight: bold; }
+    .pdf-box { border: 1px solid #4b5563; padding: 6px 8px; margin-top: 4px; font-size: 10pt; line-height: 1.5; }
+    .pdf-note { font-size: 9pt; color: #4b5563; font-style: italic; margin-top: 4px; }
+    .pdf-footer { margin-top: 14px; padding-top: 6px; border-top: 1px solid #9ca3af; text-align: center; font-size: 9pt; color: #6b7280; }
+    .pre-wrap { white-space: pre-wrap; }
+    .pdf-photo-item { margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  ${bodyHtml}
+</body>
+</html>`;
+
+    const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(title || 'CIU-Report').replace(/[\\/:*?"<>|]/g, '_')}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
   window.CIUForms = {
@@ -1067,5 +1261,6 @@
     buildSsePaperHtml,
     buildAarPaperHtml,
     exportPdf,
+    exportWord,
   };
 })();

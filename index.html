@@ -242,10 +242,10 @@
                 <div id="rf-new-photos" class="photo-preview-grid"></div>
               </div>
 
-              <!-- Official CIU Word Form Attachments (SSE & AAR) -->
+              <!-- Official CIU Word Form Attachments (SSE & AAR - Mutually Exclusive) -->
               <div class="field col-span-2 access-box">
                 <div class="label-between" style="flex-wrap:wrap;gap:8px;">
-                  <label>制式公文表單（可直接填寫並隨報告存檔，支援匯出 PDF）</label>
+                  <label>制式公文表單（僅可擇一勾選，可直接填寫並存檔，支援匯出 PDF 及 Word 檔）</label>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;">
                     <label class="check-chip" style="padding:5px 10px;">
                       <input type="checkbox" id="rf-enable-sse" />
@@ -261,7 +261,10 @@
                 <div id="rf-sse-wrap" class="doc-form-wrap hidden">
                   <div class="doc-toolbar">
                     <strong>SSE 敏感地點情報蒐集報告表單</strong>
-                    <button type="button" class="btn btn-ghost btn-xs" id="rf-export-sse-pdf">🖨️ 匯出 SSE PDF</button>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-ghost btn-xs" id="rf-export-sse-pdf">🖨️ 匯出 SSE PDF</button>
+                      <button type="button" class="btn btn-ghost btn-xs" id="rf-export-sse-word">📝 匯出 SSE Word (.doc)</button>
+                    </div>
                   </div>
                   <div id="rf-sse-editor"></div>
                 </div>
@@ -269,7 +272,10 @@
                 <div id="rf-aar-wrap" class="doc-form-wrap hidden">
                   <div class="doc-toolbar">
                     <strong>AAR 勤務行動後報告表單</strong>
-                    <button type="button" class="btn btn-ghost btn-xs" id="rf-export-aar-pdf">🖨️ 匯出 AAR PDF</button>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-ghost btn-xs" id="rf-export-aar-pdf">🖨️ 匯出 AAR PDF</button>
+                      <button type="button" class="btn btn-ghost btn-xs" id="rf-export-aar-word">📝 匯出 AAR Word (.doc)</button>
+                    </div>
                   </div>
                   <div id="rf-aar-editor"></div>
                 </div>

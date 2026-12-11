@@ -441,8 +441,9 @@ async function openReportDetail(reportId) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost btn-sm" id="modal-export-full-pdf">🖨️ 匯出 PDF</button>
-          ${r.sse_data ? `<button type="button" class="btn btn-ghost btn-sm" id="modal-export-sse-pdf">📄 匯出 SSE PDF</button>` : ''}
-          ${r.aar_data ? `<button type="button" class="btn btn-ghost btn-sm" id="modal-export-aar-pdf">📄 匯出 AAR PDF</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" id="modal-export-full-word">📝 匯出 Word</button>
+          ${r.sse_data ? `<button type="button" class="btn btn-ghost btn-sm" id="modal-export-sse-pdf">📄 SSE PDF</button><button type="button" class="btn btn-ghost btn-sm" id="modal-export-sse-word">📝 SSE Word</button>` : ''}
+          ${r.aar_data ? `<button type="button" class="btn btn-ghost btn-sm" id="modal-export-aar-pdf">📄 AAR PDF</button><button type="button" class="btn btn-ghost btn-sm" id="modal-export-aar-word">📝 AAR Word</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm" id="modal-copy-discord">📋 複製 Discord 格式</button>
           ${r.can_edit ? `<button type="button" class="btn btn-primary btn-sm" id="modal-edit-report">✏️ 編輯報告</button>` : ''}
           ${r.can_delete ? `<button type="button" class="btn btn-danger btn-sm" id="modal-delete-report">🗑️ 刪除</button>` : ''}
@@ -521,11 +522,25 @@ async function openReportDetail(reportId) {
         aarData: r.aar_data || null,
       });
     });
+    body.querySelector('#modal-export-full-word')?.addEventListener('click', () => {
+      window.CIUForms.exportWord({
+        title: `CIU-${r.case_number}`,
+        report: r,
+        sseData: r.sse_data || null,
+        aarData: r.aar_data || null,
+      });
+    });
     body.querySelector('#modal-export-sse-pdf')?.addEventListener('click', () => {
       window.CIUForms.exportPdf({ title: `CIU-SSE-${r.case_number}`, sseData: r.sse_data });
     });
+    body.querySelector('#modal-export-sse-word')?.addEventListener('click', () => {
+      window.CIUForms.exportWord({ title: `CIU-SSE-${r.case_number}`, sseData: r.sse_data });
+    });
     body.querySelector('#modal-export-aar-pdf')?.addEventListener('click', () => {
       window.CIUForms.exportPdf({ title: `CIU-AAR-${r.case_number}`, aarData: r.aar_data });
+    });
+    body.querySelector('#modal-export-aar-word')?.addEventListener('click', () => {
+      window.CIUForms.exportWord({ title: `CIU-AAR-${r.case_number}`, aarData: r.aar_data });
     });
     body.querySelectorAll('[data-zoom]').forEach((img) => {
       img.addEventListener('click', () => openLightbox(img.dataset.zoom, img.dataset.cap));
@@ -653,7 +668,7 @@ async function prepareReportForm(editReport = null) {
   const sseCb = document.getElementById('rf-enable-sse');
   const aarCb = document.getElementById('rf-enable-aar');
   const hasSse = Boolean(isEdit && editReport.sse_data);
-  const hasAar = Boolean(isEdit && editReport.aar_data);
+  const hasAar = !hasSse && Boolean(isEdit && editReport.aar_data);
   sseCb.checked = hasSse;
   aarCb.checked = hasAar;
   document.getElementById('rf-sse-wrap').classList.toggle('hidden', !hasSse);
@@ -2111,20 +2126,40 @@ function bindEvents() {
   });
 
   document.getElementById('rf-enable-sse').addEventListener('change', (e) => {
-    document.getElementById('rf-sse-wrap').classList.toggle('hidden', !e.target.checked);
+    const on = e.target.checked;
+    if (on) {
+      document.getElementById('rf-enable-aar').checked = false;
+      document.getElementById('rf-aar-wrap').classList.add('hidden');
+    }
+    document.getElementById('rf-sse-wrap').classList.toggle('hidden', !on);
   });
   document.getElementById('rf-enable-aar').addEventListener('change', (e) => {
-    document.getElementById('rf-aar-wrap').classList.toggle('hidden', !e.target.checked);
+    const on = e.target.checked;
+    if (on) {
+      document.getElementById('rf-enable-sse').checked = false;
+      document.getElementById('rf-sse-wrap').classList.add('hidden');
+    }
+    document.getElementById('rf-aar-wrap').classList.toggle('hidden', !on);
   });
   document.getElementById('rf-export-sse-pdf').addEventListener('click', () => {
     const sseData = window.CIUForms.readSseEditor(document.getElementById('rf-sse-editor'));
     const caseNo = document.getElementById('rf-case-number').value.trim() || 'DRAFT';
     window.CIUForms.exportPdf({ title: `CIU-SSE-${caseNo}`, sseData });
   });
+  document.getElementById('rf-export-sse-word').addEventListener('click', () => {
+    const sseData = window.CIUForms.readSseEditor(document.getElementById('rf-sse-editor'));
+    const caseNo = document.getElementById('rf-case-number').value.trim() || 'DRAFT';
+    window.CIUForms.exportWord({ title: `CIU-SSE-${caseNo}`, sseData });
+  });
   document.getElementById('rf-export-aar-pdf').addEventListener('click', () => {
     const aarData = window.CIUForms.readAarEditor(document.getElementById('rf-aar-editor'));
     const caseNo = document.getElementById('rf-case-number').value.trim() || 'DRAFT';
     window.CIUForms.exportPdf({ title: `CIU-AAR-${caseNo}`, aarData });
+  });
+  document.getElementById('rf-export-aar-word').addEventListener('click', () => {
+    const aarData = window.CIUForms.readAarEditor(document.getElementById('rf-aar-editor'));
+    const caseNo = document.getElementById('rf-case-number').value.trim() || 'DRAFT';
+    window.CIUForms.exportWord({ title: `CIU-AAR-${caseNo}`, aarData });
   });
 
   document.getElementById('report-form').addEventListener('submit', async (e) => {

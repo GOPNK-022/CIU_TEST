@@ -652,6 +652,7 @@
       const ts = nowISO();
       const id = ++db.seq.reports;
       const summary = String(body.summary || '').trim();
+      if (body.sse_data && body.aar_data) return errRes(400, 'SSE 與 AAR 報告不可同時選取。');
       const report = {
         id,
         case_number,
@@ -705,6 +706,7 @@
         report.visibility_mode = String(body.visibility_mode ?? report.visibility_mode);
         if (body.sse_data !== undefined) report.sse_data = body.sse_data && typeof body.sse_data === 'object' ? body.sse_data : null;
         if (body.aar_data !== undefined) report.aar_data = body.aar_data && typeof body.aar_data === 'object' ? body.aar_data : null;
+        if (report.sse_data && report.aar_data) return errRes(400, 'SSE 與 AAR 報告不可同時選取。');
         if (Array.isArray(body.suspect_ids)) report.suspect_ids = body.suspect_ids.map(Number);
         report.allowed_user_ids = report.visibility_mode === 'specific' && Array.isArray(body.allowed_user_ids) ? body.allowed_user_ids.map(Number) : [];
         report.updated_by = currentUser.id;
